@@ -15,6 +15,8 @@ export interface EngineOptions {
   entry?: string;
   /** When set, an object input gets the call's seeded `rand()` under this key. */
   inputRand?: string;
+  /** Use shared deterministic approximations for selected Math methods instead of the engine's implementations. */
+  deterministicMath?: boolean;
   /** Globals deleted from every context (default: shared memory, weak references; `Date` is never built in). */
   removeGlobals?: string[];
   /** A call's time and a script's load time (ms). */
@@ -35,6 +37,7 @@ export interface EngineOptions {
 
 export const ENGINE_DEFAULTS: EngineConfig & { maxFailures: number } = {
   entry: 'main',
+  deterministicMath: false,
   removeGlobals: ['SharedArrayBuffer', 'Atomics', 'WeakRef', 'FinalizationRegistry', 'WebAssembly'],
   callMs: 50,
   loadMs: 200,
@@ -55,11 +58,11 @@ export const MAX_STACK_KB = 256;
 
 /** The engine's config from a jail's options, its names checked: they go into the prelude's source. */
 export function engineConfig(options: EngineOptions): EngineConfig {
-  const { entry, inputRand, removeGlobals, callMs, loadMs, memoryMb, stackKb, maxAnswer, keep } = { ...ENGINE_DEFAULTS, ...options };
+  const { entry, inputRand, deterministicMath, removeGlobals, callMs, loadMs, memoryMb, stackKb, maxAnswer, keep } = { ...ENGINE_DEFAULTS, ...options };
   if (!IDENTIFIER.test(entry)) throw new Error(`The entry must be an identifier, not "${entry}"`);
   if (inputRand !== undefined && !IDENTIFIER.test(inputRand)) throw new Error(`inputRand must be an identifier, not "${inputRand}"`);
   if (!(stackKb > 0 && stackKb <= MAX_STACK_KB)) throw new Error(`stackKb must be between 1 and ${MAX_STACK_KB}, not ${stackKb}`);
-  return { entry, ...(inputRand ? { inputRand } : {}), removeGlobals, callMs, loadMs, memoryMb, stackKb, maxAnswer, keep };
+  return { entry, ...(inputRand ? { inputRand } : {}), deterministicMath, removeGlobals, callMs, loadMs, memoryMb, stackKb, maxAnswer, keep };
 }
 
 /** The engine's answers as results: JSON parsed, a thrown value as an error. Still untrusted data. */

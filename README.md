@@ -5,8 +5,9 @@ without giving that code direct access to the host. It is intended for short, pu
 data in, receive JSON data out, and treat the result as untrusted.
 
 A script defines one function, such as `main`, and is called once per input with a seeded `rand()` function. Both
-packages use the same API, seeded random behavior, and JSON-only contract, so browser previews and server results can
-stay in agreement.
+packages use the same API, seeded random behavior, and JSON-only contract. Native transcendental `Math` functions can
+still differ between engines; set `deterministicMath: true` to use the same approximations for `sin`, `cos`, `tan`,
+`exp`, `log`, and `pow` in both packages.
 
 The seed resets the random stream, not the script's state. While a script remains loaded, its top-level state persists
 between calls in both packages. For results determined only by the input and seed, write a pure entry function; a new

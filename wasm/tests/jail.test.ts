@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { WasmJail, loadQuickJS, runFresh } from '../src/jail.ts';
+import { JsJail } from '../../node/src/jail.ts';
 
 /** The in-thread jail (`src/jail.ts`): QuickJS loaded once, requests one at a time, failures counted. */
 
@@ -37,6 +38,23 @@ describe('WasmJail', () => {
     ]);
     expect(a).toEqual({ value: [0.011704753153026104, 0.06195825757458806] });
     expect(b).toEqual({ value: [0.8964226141106337, 0.189478256739676, 0.7156526781618595] });
+  });
+
+  it('uses the same opt-in deterministic Math implementations in both jails', async () => {
+    const nodeJail = new JsJail({ deterministicMath: true });
+    const wasmJail = new WasmJail({ deterministicMath: true });
+    const code = 'function main() { return [Math.sin(1), Math.cos(1), Math.tan(1), Math.exp(1), Math.log(2), Math.pow(2, 0.5), Math.sin("1"), Math.cos(null), Math.tan("0"), Math.exp("0"), Math.log("2"), Math.log("0") === -Infinity, Math.pow("2", "3"), Math.sin(10001), rand()]; }';
+    try {
+      const [nodeResult, wasmResult] = await Promise.all([
+        nodeJail.run(code, [{ input: null, seed: 7 }]),
+        wasmJail.run(code, [{ input: null, seed: 7 }]),
+      ]);
+      expect(wasmResult).toEqual(nodeResult);
+      expect(nodeResult[0]).toMatchObject({ value: expect.arrayContaining([expect.closeTo(0.8414709848, 8), expect.closeTo(0.5403023058, 8), expect.closeTo(1.5574077247, 8), expect.closeTo(2.7182818285, 8), expect.closeTo(0.6931471806, 8), expect.closeTo(1.4142135624, 8), expect.closeTo(0.8414709848, 8), 1, 0, 1, expect.closeTo(0.6931471806, 8), true, 8, null]) });
+    } finally {
+      nodeJail.stop();
+      wasmJail.stop();
+    }
   });
 
   it('adds rand to object inputs under inputRand, and answers a load error for every call', async () => {

@@ -20,6 +20,8 @@ export interface WorkerConfig {
   entry: string;
   /** When set, an object input gets the call's seeded `rand()` under this key (it is also `Math.random` and global `rand`). */
   inputRand?: string;
+  /** Use shared deterministic approximations for selected Math methods. */
+  deterministicMath?: boolean;
   /** Globals deleted from every context. */
   removeGlobals: string[];
   callMs: number;
@@ -31,8 +33,76 @@ export interface WorkerConfig {
 
 /** The worker's source for `config`: the config goes in as JSON, the entry and the rand key as checked identifiers. */
 export function workerSource(config: WorkerConfig): string {
-  return `'use strict';\nconst CONFIG = ${JSON.stringify(config)};\n${WORKER_BODY}`;
+  return `'use strict';\nconst CONFIG = ${JSON.stringify(config)};\nconst DETERMINISTIC_MATH = ${JSON.stringify(DETERMINISTIC_MATH)};\n${WORKER_BODY}`;
 }
+
+const DETERMINISTIC_MATH = [
+  '((nativeMath) => {',
+  '  const deterministicMath = Object.create(Object.getPrototypeOf(nativeMath));',
+  '  for (const key of Object.getOwnPropertyNames(nativeMath)) Object.defineProperty(deterministicMath, key, Object.getOwnPropertyDescriptor(nativeMath, key));',
+  '  const abs = nativeMath.abs, floor = nativeMath.floor;',
+  '  const tau = 6.283185307179586, ln2 = 0.6931471805599453;',
+  '  const sin = (x) => {',
+  '    x = +x;',
+  '    if (!Number.isFinite(x) || abs(x) > 10000) return NaN;',
+  '    x -= floor(x / tau + 0.5) * tau;',
+  '    let term = x, sum = x;',
+  '    for (let n = 1; n <= 12; n++) { term *= -(x * x) / ((2 * n) * (2 * n + 1)); sum += term; }',
+  '    return sum;',
+  '  };',
+  '  const cos = (x) => {',
+  '    x = +x;',
+  '    if (!Number.isFinite(x) || abs(x) > 10000) return NaN;',
+  '    x -= floor(x / tau + 0.5) * tau;',
+  '    let term = 1, sum = 1;',
+  '    for (let n = 1; n <= 12; n++) { term *= -(x * x) / ((2 * n - 1) * (2 * n)); sum += term; }',
+  '    return sum;',
+  '  };',
+  '  const exp = (x) => {',
+  '    x = +x;',
+  '    if (Number.isNaN(x)) return NaN;',
+  '    if (x > 709.782712893384) return Infinity;',
+  '    if (x < -745.1332191019411) return 0;',
+  '    if (x === Infinity || x === -Infinity) return x === Infinity ? Infinity : 0;',
+  '    const k = floor(x / ln2 + 0.5), r = x - k * ln2;',
+  '    let term = 1, sum = 1;',
+  '    for (let n = 1; n <= 24; n++) { term *= r / n; sum += term; }',
+  '    if (k > 0) for (let n = 0; n < k; n++) sum *= 2;',
+  '    else for (let n = 0; n > k; n--) sum *= 0.5;',
+  '    return sum;',
+  '  };',
+  '  const log = (x) => {',
+  '    x = +x;',
+  '    if (Number.isNaN(x) || x < 0) return NaN;',
+  '    if (x === 0) return -Infinity;',
+  '    if (x === Infinity) return Infinity;',
+  '    let k = 0;',
+  '    while (x >= 1.4142135623730951) { x *= 0.5; k++; }',
+  '    while (x < 0.7071067811865476) { x *= 2; k--; }',
+  '    const z = (x - 1) / (x + 1), z2 = z * z;',
+  '    let term = z, sum = z;',
+  '    for (let n = 3; n <= 401; n += 2) { term *= z2; sum += term / n; }',
+  '    return 2 * sum + k * ln2;',
+  '  };',
+  '  deterministicMath.sin = sin;',
+  '  deterministicMath.cos = cos;',
+  '  deterministicMath.tan = (x) => { x = +x; return sin(x) / cos(x); };',
+  '  deterministicMath.exp = exp;',
+  '  deterministicMath.log = log;',
+  '  deterministicMath.pow = (x, y) => {',
+  '    x = +x; y = +y;',
+  '    if (y === 0) return 1;',
+  '    if (Number.isNaN(x) || Number.isNaN(y)) return NaN;',
+  '    if (!Number.isFinite(y)) return abs(x) === 1 ? NaN : (abs(x) > 1 === (y > 0) ? Infinity : 0);',
+  '    if (x === 1) return 1;',
+  '    if (x === 0) { const negative = 1 / x === -Infinity && Number.isInteger(y) && y % 2 !== 0; return y < 0 ? (negative ? -Infinity : Infinity) : (negative ? -0 : 0); }',
+  '    if (x === -Infinity) { const negative = Number.isInteger(y) && y % 2 !== 0; return y < 0 ? (negative ? -0 : 0) : (negative ? -Infinity : Infinity); }',
+  '    if (x < 0) { if (!Number.isInteger(y)) return NaN; const value = exp(y * log(-x)); return y % 2 ? -value : value; }',
+  '    return exp(y * log(x));',
+  '  };',
+  '  globalThis.Math = deterministicMath;',
+  '})(Math);',
+].join('\n');
 
 const WORKER_BODY = String.raw`
 const vm = require('node:vm');
@@ -42,6 +112,7 @@ const { isNativeError } = require('node:util').types;
 // What a script gets besides its own code: the call wrapper and a seeded rand (also as Math.random)
 const PRELUDE = [
   'for (const k of ' + JSON.stringify(CONFIG.removeGlobals) + ') delete globalThis[k];',
+  ...(CONFIG.deterministicMath ? [DETERMINISTIC_MATH] : []),
   'let rand = () => 0;',
   'const __call = (json, seed) => {',
   '  try {',

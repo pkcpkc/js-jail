@@ -28,8 +28,12 @@ const jail = new WorkerJail({ worker: () => new JailWorker(), entry: 'effect', i
 
 The contract is the same as `@js-jail/node`'s: the script defines one function (`entry`, default `main`), called once
 per call with that call's `input`, with a seeded `rand()` that is also `Math.random` and the global `rand` (the same
-mulberry32: a script answers the same numbers in either jail). The answers are parsed JSON, and **still untrusted
-data**: check them before you use them.
+mulberry32: a script draws the same random numbers in either jail). Native transcendental `Math` functions are
+implementation-approximated, so results using them may differ from Node or other engines. Set
+`deterministicMath: true` to use shared approximations for `sin`, `cos`, `tan`, `exp`, `log`, and `pow`. These
+replacements are intended for finite numeric arguments (trigonometric inputs are limited to magnitude 10,000), are
+not correctly-rounded replacements for the ECMAScript functions, and other `Math` methods retain their native
+implementations. The answers are parsed JSON, and **still untrusted data**: check them before you use them.
 
 The seed resets the random stream, not the script's state. A loaded script keeps its top-level state between calls;
 starting a new jail gives it fresh state. For results determined only by the input and seed, write a pure entry
@@ -39,7 +43,7 @@ function.
 
 | Layer | What | Holds against |
 | --- | --- | --- |
-| 1. Interpreter | Each script gets a QuickJS runtime of its own inside the WebAssembly module. No host object is ever handed in, so there is nothing to reach: no `require`, `process`, `fetch`, timers, DOM, or QuickJS's `std` and `os` modules. `Date` is not built in. Inputs go in as one JSON string per call, and only strings come back. | Reaching the host. Other scripts (a runtime each, kept by their code, not a hash). Nondeterminism. |
+| 1. Interpreter | Each script gets a QuickJS runtime of its own inside the WebAssembly module. No host object is ever handed in, so there is nothing to reach: no `require`, `process`, `fetch`, timers, DOM, or QuickJS's `std` and `os` modules. `Date` is not built in. Inputs go in as one JSON string per call, and only strings come back. | Reaching the host. Other scripts (a runtime each, kept by their code, not a hash). |
 | 2. Limits | An interrupt handler stops a call at `callMs` (50 ms) and a load at `loadMs`, including loops in getters, `toJSON` and thrown values. `memoryMb` (32 MB) per runtime, and a stack of `stackKb` (192 KB) that throws a catchable `stack overflow`. Promise jobs never run. | Endless loops, memory bombs, deep recursion. |
 | 3. WebAssembly | The interpreter's own memory is a sandboxed linear memory: a bug in QuickJS breaks the module, not the host. A trap drops the whole module, and the next request loads a fresh one. | Code that got out of the interpreter through a QuickJS bug. |
 | 4. Worker (`WorkerJail`) | Off the page's thread, without the DOM. Terminated when a request runs over its time (`requestBaseMs` plus `perCallMs` per call, at most `requestMaxMs`), when the engine breaks, or when it answers something that is not a well-formed answer for that request. | A hung or broken worker, and a page that would freeze. |
@@ -66,7 +70,7 @@ calls.
 
 ## API
 
-- `new WasmJail(options)`: `entry`, `inputRand`, `removeGlobals`, `callMs`, `loadMs`, `memoryMb`, `stackKb`,
+- `new WasmJail(options)`: `entry`, `inputRand`, `deterministicMath`, `removeGlobals`, `callMs`, `loadMs`, `memoryMb`, `stackKb`,
   `maxAnswer`, `keep`, `maxFailures`, `requestMaxMs`, `load`, `onWarn`
 - `new WorkerJail(options)`: the same engine options, plus `worker` (required), `requestBaseMs`, `perCallMs`,
   `requestMaxMs`, `startMs`

@@ -20,6 +20,8 @@ export interface JsJailOptions {
   entry?: string;
   /** When set, an object input gets the call's seeded `rand()` under this key. */
   inputRand?: string;
+  /** Use shared deterministic approximations for selected Math methods instead of the host's implementations. */
+  deterministicMath?: boolean;
   /** Layer 3, the OS sandbox: on by default where the machine has it (macOS). */
   seatbelt?: boolean;
   /** Globals deleted from every context (default: the clock, WebAssembly, shared memory, weak references). */
@@ -41,6 +43,7 @@ export interface JsJailOptions {
 
 const DEFAULTS = {
   entry: 'main',
+  deterministicMath: false,
   removeGlobals: ['Date', 'WebAssembly', 'SharedArrayBuffer', 'Atomics', 'WeakRef', 'FinalizationRegistry'],
   callMs: 50,
   loadMs: 200,
@@ -103,12 +106,12 @@ export class JsJail {
 
   constructor(options: JsJailOptions = {}) {
     this.options = { ...DEFAULTS, ...options };
-    const { entry, inputRand } = this.options;
+    const { entry, inputRand, deterministicMath } = this.options;
     if (!IDENTIFIER.test(entry)) throw new Error(`The entry must be an identifier, not "${entry}"`);
     if (inputRand !== undefined && !IDENTIFIER.test(inputRand)) throw new Error(`inputRand must be an identifier, not "${inputRand}"`);
     this.seatbelt = options.seatbelt ?? hasSeatbelt();
     const { callMs, loadMs, maxAnswer, removeGlobals } = this.options;
-    this.source = workerSource({ entry, ...(inputRand ? { inputRand } : {}), removeGlobals, callMs, loadMs, maxAnswer, keep: 32 });
+    this.source = workerSource({ entry, ...(inputRand ? { inputRand } : {}), ...(deterministicMath ? { deterministicMath } : {}), removeGlobals, callMs, loadMs, maxAnswer, keep: 32 });
   }
 
   /** Calls the script's entry function once per call: each answer, or why there is none (all of them when the script failed). */
